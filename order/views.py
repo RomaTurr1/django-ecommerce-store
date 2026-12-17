@@ -1,4 +1,5 @@
 from decimal import Decimal
+from django.db import transaction
 from django.shortcuts import render, redirect, get_object_or_404
 from .models import OrderItem, Order
 from main.models import Product
@@ -38,15 +39,16 @@ def create_order(request):
     if request.method == "POST":
         form = OrderForm(request.POST)
         if form.is_valid():
-            order = form.save()
+            with transaction.atomic():
+                order = form.save()
 
-            for item in items:
-                OrderItem.objects.create(
-                    order=order,
-                    product=item['product'],
-                    price=item['product'].price,
-                    quantity=item['quantity']
-                )
+                for item in items:
+                    OrderItem.objects.create(
+                        order=order,
+                        product=item['product'],
+                        price=item['product'].price,
+                        quantity=item['quantity']
+                    )
 
             del request.session["cart"]
             request.session.modified = True

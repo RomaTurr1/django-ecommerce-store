@@ -1,0 +1,81 @@
+Лабораторная работа: Перенос магазина в PostgreSQL и аналитика продаж
+
+1. Соответствие названий в проекте
+- Приложения: main (Category, Product, Review), order (Order, OrderItem)
+- Поле названия у Product и Category: name (вместо title)
+- related_name у Product.category: "categories"
+- Код завершённого заказа в Order.STATUS_CHOICES: "completed" (добавлен также "cancelled" — "Отменён")
+
+2. База данных и перенос записей
+- Сервер: PostgreSQL 17.12 (127.0.0.1:5432)
+- База данных: shop_db
+- Роль: shop_user (NOSUPERUSER, LOGIN)
+- Проверка подключения из Django Shell: ('shop_db', 'shop_user')
+
+Количество записей до переноса (SQLite) и после переноса (PostgreSQL):
+- Category: 2 -> 2 (после дозаполнения тестовых данных: 3, включая пустую категорию "Прочее")
+- Product: 2 -> 2 (после дозаполнения: 6)
+- Review: 3 -> 3
+- Order: 12 -> 12 (после добавления заказов А и Б: 14)
+- OrderItem: 9 -> 9 (после добавления заказов А и Б: 12)
+
+Сверка SQL и ORM (price > 10000 ORDER BY price DESC):
+- SQL (psql):
+  SELECT name, price FROM main_product WHERE price > 10000 ORDER BY price DESC;
+  -> Iphone 18 (1000000.00), Джинсы (12000.00)
+- ORM:
+  Product.objects.filter(price__gt=10000).order_by("-price").values("name", "price")
+  -> [{'name': 'Iphone 18', 'price': Decimal('1000000.00')}, {'name': 'Джинсы', 'price': Decimal('12000.00')}]
+
+3. Поиск с Q и вычисление с F (этап 4)
+- Поиск в main/views.py (ProductListView.get_queryset) работает по трём полям:
+  Q(name__icontains=self.searchText) | Q(description__icontains=self.searchText) | Q(category__name__icontains=self.searchText)
+- Проверки поиска:
+  * ?text=Гаджеты -> 4 товара ('Кабель ЛР', 'Чехол ЛР', 'Ноутбук Pro', 'Iphone 18')
+  * ?text= -> 6 товаров (весь доступный каталог)
+  * ?text=несуществующийтовар -> 0 товаров
+  * ?category=odezhda&text=Джинсы -> 1 товар ('Джинсы')
+- Вычисление суммы каждой позиции заказа А (id=13):
+  OrderItem.objects.filter(order_id=13).annotate(line_total=F("price") * F("quantity"))
+  -> Кабель ЛР: 1000.00 ₽ (500.00 * 2), Чехол ЛР: 800.00 ₽ (800.00 * 1)
+  Цена берётся из OrderItem.price, потому что там фиксируется цена товара на момент покупки; если бы использовалась текущая цена из Product.price, то при последующем изменении цены товара в каталоге история старых заказов искажалась бы.
+
+4. Контрольные заказы А и Б, показатели и ответ на вопрос (этап 5)
+- Сумма завершённых заказов до добавления А и Б: 0 ₽
+- Заказ А (id=13, status='completed'): 2 x Кабель ЛР (500 ₽) + 1 x Чехол ЛР (800 ₽) = 1800.00 ₽
+- Заказ Б (id=14, status='cancelled'): 3 x Кабель ЛР (500 ₽) = 1500.00 ₽ (в продажи не входит)
+- Сумма завершённых заказов после добавления А и Б: 1800.00 ₽
+- Проверка влияния статуса (заказ Б):
+  * Перевод заказа Б из 'cancelled' в 'completed': сумма выросла до 3300.00 ₽ (разница +1500.00 ₽).
+  * Возврат заказа Б в 'cancelled': сумма вернулась к 1800.00 ₽.
+- Ответ на вопрос 5.3:
+  На примере заказа А:
+  * Количество самих заказов = 1 (одна запись в Order).
+  * Количество строк заказа = 2 (две записи в OrderItem: для «Кабель ЛР» и «Чехол ЛР»).
+  * Количество купленных единиц = 3 (сумма quantity по строкам: 2 + 1 = 3 шт.).
+
+5. Самостоятельные запросы (остались в Shell)
+- Количество товаров дороже 50 000 ₽:
+  Product.objects.filter(price__gt=50000).count() -> 2 ('Iphone 18', 'Ноутбук Pro')
+- Категории, где больше двух товаров:
+  Category.objects.annotate(product_count=Count("categories")).filter(product_count__gt=2)
+  -> [('Гаджеты', 4)]
+
+6. Замеры SQL-запросов и оптимизация (этап 7)
+- Product -> Category (6 товаров):
+  * До select_related("category"): 7 запросов
+  * После select_related("category"): 1 запрос (используется INNER JOIN "main_category")
+- Category -> Product (3 категории, related_name="categories"):
+  * До prefetch_related("categories"): 4 запроса
+  * После prefetch_related("categories"): 2 запроса
+- Где изменён код проекта:
+  * main/views.py (ProductListView.get_queryset): добавлен .select_related("category")
+  * main/views.py (compare_detail): уже использует Product.objects.select_related("category").in_bulk(compare_ids)
+
+7. Откат транзакции (этап 9)
+- Эксперимент с transaction.atomic() на первом товаре (Джинсы):
+  * До блока (before): 12000.00
+  * Внутри блока после update(price=F("price") + 100): 12100.00
+  * После исключения ValueError("Учебный откат") и выхода из atomic: 12000.00 (изменение откатилось)
+- Какие операции оформления заказа объединены в одну транзакцию:
+  В order/views.py (create_order) в блок with transaction.atomic(): объединены создание заказа (order = form.save()) и создание всех его позиций (OrderItem.objects.create(...)). При сбое на любой позиции сам заказ не останется в базе без позиций.

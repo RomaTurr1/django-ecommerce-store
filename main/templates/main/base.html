@@ -17,6 +17,9 @@
                 <a href="{% url 'main' %}">Главная</a>
                 <a href="{% url 'main' %}">Каталог</a>
                 <a href="{% url 'compare_detail' %}">Сравнение{% if request.session.compare %} ({{ request.session.compare|length }}){% endif %}</a>
+                {% if user.is_staff %}
+                    <a href="{% url 'statistics' %}">Статистика</a>
+                {% endif %}
                 <a href="#">О нас</a>
                 <a href="#">Контакты</a>
             </nav>

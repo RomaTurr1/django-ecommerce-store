@@ -11,6 +11,7 @@ class Order(models.Model):
         ('new', 'Новый'),
         ('processing', 'В обработке'),
         ('completed', 'Завершён'),
+        ('cancelled', 'Отменён'),
     ]
 
     user_name = models.CharField(max_length=50, verbose_name='Имя покупателя')

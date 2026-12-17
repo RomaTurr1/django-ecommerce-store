@@ -1,9 +1,11 @@
 from django.shortcuts import render, get_object_or_404, redirect
 from django.contrib import messages
+from django.contrib.admin.views.decorators import staff_member_required
 from .models import Category, Product, Review
+from order.models import Order, OrderItem
 from .forms import ReviewForm
 from django.views.generic import TemplateView, ListView
-from django.db.models import Q # ~ | &
+from django.db.models import Q, F, Count, Sum, Avg, Min, Max
 from django.views.decorators.http import require_POST
 from decimal import Decimal
 
@@ -35,11 +37,15 @@ class ProductListView(ListView):
     def get_queryset(self):
         self.category = self.request.GET.get("category", "all")
         self.searchText = self.request.GET.get("text", "").strip()
-        products = Product.objects.filter(available=True)
-        if (self.category != "all"):
+        products = Product.objects.select_related("category").filter(available=True)
+        if self.category != "all":
             products = products.filter(category__slug=self.category)
-        if (self.searchText != ""):
-            products = products.filter(Q(name__icontains=self.searchText) | Q(description__icontains=self.searchText))
+        if self.searchText != "":
+            products = products.filter(
+                Q(name__icontains=self.searchText)
+                | Q(description__icontains=self.searchText)
+                | Q(category__name__icontains=self.searchText)
+            )
         
         return products
 
@@ -152,3 +158,58 @@ def compare_detail(request):
         request.session["compare"] = [p.id for p in products]
 
     return render(request, 'main/compare.html', {"products": products})
+
+
+@staff_member_required
+def statistics(request):
+    DONE = "completed"
+    sold = OrderItem.objects.filter(order__status=DONE)
+
+    stats = Product.objects.aggregate(
+        total=Count("id"),
+        average=Avg("price"),
+        cheapest=Min("price"),
+        highest=Max("price"),
+    )
+    expensive_count = Product.objects.filter(price__gt=50000).count()
+
+    sales = sold.aggregate(
+        total=Sum(F("price") * F("quantity"), default=0)
+    )
+
+    categories = Category.objects.annotate(
+        product_count=Count("categories"),
+        average_price=Avg("categories__price"),
+        min_price=Min("categories__price"),
+        max_price=Max("categories__price"),
+    ).order_by("-product_count")
+
+    status_labels = dict(Order._meta.get_field("status").choices)
+    statuses = [
+        {
+            "status": row["status"],
+            "label": status_labels.get(row["status"], row["status"]),
+            "total": row["total"],
+        }
+        for row in Order.objects.values("status")
+        .annotate(total=Count("id"))
+        .order_by("-total")
+    ]
+
+    popular = list(
+        sold.values("product_id", "product__name")
+        .annotate(total_sold=Sum("quantity"))
+        .order_by("-total_sold", "product_id")[:5]
+    )
+
+    context = {
+        "stats": stats,
+        "expensive_count": expensive_count,
+        "sales": sales,
+        "categories": categories,
+        "statuses": statuses,
+        "popular": popular,
+        "order_count": Order.objects.count(),
+        "category_count": Category.objects.count(),
+    }
+    return render(request, "main/statistics.html", context)

@@ -9,4 +9,5 @@ urlpatterns = [
     path('compare/', views.compare_detail, name='compare_detail'),
     path('compare/add/<int:product_id>/', views.add_to_compare, name='add_to_compare'),
     path('compare/remove/<int:product_id>/', views.remove_from_compare, name='remove_from_compare'),
+    path('statistics/', views.statistics, name='statistics'),
 ]

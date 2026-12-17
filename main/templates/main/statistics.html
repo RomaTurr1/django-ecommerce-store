@@ -1,0 +1,84 @@
+{% extends "main/base.html" %}
+
+{% block title %}Статистика магазина{% endblock %}
+
+{% block content %}
+<div class="statistics-page" style="padding: 24px 0;">
+    <h1>Статистика магазина</h1>
+
+    <section style="margin-top: 20px;">
+        <h2>Общие показатели</h2>
+        <ul>
+            <li>Категорий: {{ category_count }}</li>
+            <li>Товаров: {{ stats.total }}</li>
+            <li>Заказов: {{ order_count }}</li>
+            <li>Товаров дороже 50 000 ₽: {{ expensive_count }}</li>
+            <li>Минимальная цена: {% if stats.cheapest != None %}{{ stats.cheapest|floatformat:2 }} ₽{% else %}—{% endif %}</li>
+            <li>Средняя цена: {% if stats.average != None %}{{ stats.average|floatformat:2 }} ₽{% else %}—{% endif %}</li>
+            <li>Максимальная цена: {% if stats.highest != None %}{{ stats.highest|floatformat:2 }} ₽{% else %}—{% endif %}</li>
+            <li>Сумма завершённых заказов: {{ sales.total|floatformat:2 }} ₽</li>
+        </ul>
+    </section>
+
+    <section style="margin-top: 24px;">
+        <h2>Категории</h2>
+        <table border="1" cellpadding="8" cellspacing="0" style="border-collapse: collapse; width: 100%; margin-top: 8px;">
+            <thead>
+                <tr>
+                    <th>Категория</th>
+                    <th>Товаров</th>
+                    <th>Мин. цена</th>
+                    <th>Средняя цена</th>
+                    <th>Макс. цена</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for category in categories %}
+                    <tr>
+                        <td>{{ category.name }}</td>
+                        <td>{{ category.product_count }}</td>
+                        <td>{% if category.min_price != None %}{{ category.min_price|floatformat:2 }} ₽{% else %}—{% endif %}</td>
+                        <td>{% if category.average_price != None %}{{ category.average_price|floatformat:2 }} ₽{% else %}—{% endif %}</td>
+                        <td>{% if category.max_price != None %}{{ category.max_price|floatformat:2 }} ₽{% else %}—{% endif %}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="5">Категорий пока нет</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+
+    <section style="margin-top: 24px;">
+        <h2>Статусы заказов</h2>
+        <table border="1" cellpadding="8" cellspacing="0" style="border-collapse: collapse; width: 100%; margin-top: 8px;">
+            <thead>
+                <tr>
+                    <th>Статус</th>
+                    <th>Количество заказов</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in statuses %}
+                    <tr>
+                        <td>{{ row.label }} ({{ row.status }})</td>
+                        <td>{{ row.total }}</td>
+                    </tr>
+                {% empty %}
+                    <tr><td colspan="2">Заказов пока нет</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+
+    <section style="margin-top: 24px;">
+        <h2>Топ-5 товаров</h2>
+        <ol style="margin-top: 8px; padding-left: 20px;">
+            {% for item in popular %}
+                <li>{{ item.product__name }} — {{ item.total_sold }} шт.</li>
+            {% empty %}
+                <p>Продаж пока нет</p>
+            {% endfor %}
+        </ol>
+    </section>
+</div>
+{% endblock %}
