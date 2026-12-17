@@ -1,5 +1,7 @@
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation
 from django.db import transaction
+from django.db.models import Q, F, Sum, Count, Avg, Min, Max
+from django.db.models.functions import Coalesce
 from django.shortcuts import render, redirect, get_object_or_404
 from .models import OrderItem, Order
 from main.models import Product
@@ -68,3 +70,72 @@ def create_order(request):
     }
 
     return render(request, "order/create_order.html", context)
+
+
+def orders_dashboard(request):
+    search = request.GET.get("search", "").strip()
+    status_filter = request.GET.get("status", "").strip()
+    min_sum_raw = request.GET.get("min_sum", "").strip()
+    max_sum_raw = request.GET.get("max_sum", "").strip()
+
+    orders = Order.objects.annotate(
+        total_items=Coalesce(Sum("items__quantity"), 0),
+        total_sum=Coalesce(Sum(F("items__price") * F("items__quantity")), Decimal("0.00")),
+    )
+
+    if search:
+        orders = orders.filter(
+            Q(user_name__icontains=search) | Q(email__icontains=search)
+        )
+
+    valid_statuses = {code for code, _ in Order.STATUS_CHOICES}
+    if status_filter and status_filter in valid_statuses:
+        orders = orders.filter(status=status_filter)
+
+    if min_sum_raw:
+        try:
+            min_sum = Decimal(min_sum_raw.replace(",", "."))
+            orders = orders.filter(total_sum__gte=min_sum)
+        except InvalidOperation:
+            pass
+
+    if max_sum_raw:
+        try:
+            max_sum = Decimal(max_sum_raw.replace(",", "."))
+            orders = orders.filter(total_sum__lte=max_sum)
+        except InvalidOperation:
+            pass
+
+    orders = orders.order_by("-created_at", "-id")
+
+    stats = orders.aggregate(
+        orders_count=Count("id"),
+        total_sales=Coalesce(Sum("total_sum"), Decimal("0.00")),
+        avg_order=Coalesce(Avg("total_sum"), Decimal("0.00")),
+        min_order=Coalesce(Min("total_sum"), Decimal("0.00")),
+        max_order=Coalesce(Max("total_sum"), Decimal("0.00")),
+    )
+
+    top_customers = (
+        Order.objects.filter(status="completed")
+        .exclude(email="")
+        .values("email")
+        .annotate(
+            orders_count=Count("id", distinct=True),
+            items_count=Coalesce(Sum("items__quantity"), 0),
+            total_spent=Coalesce(Sum(F("items__price") * F("items__quantity")), Decimal("0.00")),
+        )
+        .order_by("-total_spent")[:5]
+    )
+
+    context = {
+        "orders": orders,
+        "stats": stats,
+        "top_customers": top_customers,
+        "status_choices": Order.STATUS_CHOICES,
+        "search": search,
+        "status_filter": status_filter,
+        "min_sum": min_sum_raw,
+        "max_sum": max_sum_raw,
+    }
+    return render(request, "order/dashboard.html", context)

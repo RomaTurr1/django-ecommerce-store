@@ -79,3 +79,22 @@
   * После исключения ValueError("Учебный откат") и выхода из atomic: 12000.00 (изменение откатилось)
 - Какие операции оформления заказа объединены в одну транзакцию:
   В order/views.py (create_order) в блок with transaction.atomic(): объединены создание заказа (order = form.save()) и создание всех его позиций (OrderItem.objects.create(...)). При сбое на любой позиции сам заказ не останется в базе без позиций.
+
+8. Аналитика заказов (/orders/dashboard/)
+- Реализована страница /orders/dashboard/ (order/views.py -> orders_dashboard, шаблон order/templates/order/dashboard.html, маршрут в store/urls.py, ссылка «Заказы» в main/templates/main/base.html).
+- Для каждого заказа через annotate(), Sum(), F() и Coalesce вычисляются total_items и total_sum по позициям OrderItem.
+- Фильтры GET-формы: поиск по user_name и email (Q, icontains), статус («Все статусы» + STATUS_CHOICES), диапазон суммы («Сумма от» / «Сумма до»), кнопка «Сбросить».
+- Статистика над таблицей через aggregate() (Count, Sum, Avg, Min, Max) пересчитывается при фильтрации; при пустой выборке выводятся нули и «Заказы не найдены».
+- Рейтинг Топ-5 покупателей по завершённым заказам (status='completed'): группировка по email с Count("id", distinct=True), Sum("items__quantity"), Sum(F("items__price") * F("items__quantity")); фильтры таблицы на рейтинг не влияют.
+- Три SQL-запроса в PostgreSQL (shop_db):
+  1) Общее число заказов:
+     SELECT COUNT(*) AS total_orders FROM order_order; -> 14
+  2) Количество заказов по статусам:
+     SELECT status, COUNT(*) AS orders_count FROM order_order GROUP BY status ORDER BY orders_count DESC;
+     -> new: 11, completed: 1, processing: 1, cancelled: 1
+  3) Сумма завершённых заказов:
+     SELECT COALESCE(SUM(oi.price * oi.quantity), 0) AS completed_sales FROM order_orderitem oi JOIN order_order o ON o.id = oi.order_id WHERE o.status = 'completed';
+     -> 1800.00
+- Проверка изменения статуса завершённого заказа (id=13) на 'cancelled':
+  * Статистика по завершённым заказам обнулилась (orders_count=0, total_sales=0.00), Топ-5 покупателей стал пустым.
+  * После возврата статуса 'completed' показатели и рейтинг восстановились (1800.00 ₽, ivan@example.com).

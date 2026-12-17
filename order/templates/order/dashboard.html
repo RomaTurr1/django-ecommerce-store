@@ -1,0 +1,111 @@
+{% extends "main/base.html" %}
+
+{% block title %}Аналитика заказов{% endblock %}
+
+{% block content %}
+<div class="orders-dashboard" style="padding: 24px 0;">
+    <h1>Аналитика заказов</h1>
+
+    <section style="margin-top: 20px;">
+        <h2>Поиск и фильтры</h2>
+        <form method="get" action="{% url 'orders_dashboard' %}" style="display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; margin-top: 10px;">
+            <div>
+                <label for="id_search">Имя или почта:</label><br>
+                <input type="text" id="id_search" name="search" value="{{ search }}" placeholder="Поиск по имени или email">
+            </div>
+            <div>
+                <label for="id_status">Статус:</label><br>
+                <select id="id_status" name="status">
+                    <option value="">Все статусы</option>
+                    {% for code, label in status_choices %}
+                        <option value="{{ code }}" {% if status_filter == code %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div>
+                <label for="id_min_sum">Сумма от:</label><br>
+                <input type="number" step="0.01" id="id_min_sum" name="min_sum" value="{{ min_sum }}" placeholder="0.00">
+            </div>
+            <div>
+                <label for="id_max_sum">Сумма до:</label><br>
+                <input type="number" step="0.01" id="id_max_sum" name="max_sum" value="{{ max_sum }}" placeholder="100000.00">
+            </div>
+            <div>
+                <button type="submit">Найти</button>
+                <a href="{% url 'orders_dashboard' %}" style="margin-left: 8px;">Сбросить</a>
+            </div>
+        </form>
+    </section>
+
+    <section style="margin-top: 24px;">
+        <h2>Статистика по выбранным заказам</h2>
+        <ul style="display: flex; flex-wrap: wrap; gap: 20px; list-style: none; padding: 0; margin-top: 10px;">
+            <li><strong>Количество заказов:</strong> {{ stats.orders_count }}</li>
+            <li><strong>Общая сумма:</strong> {{ stats.total_sales|floatformat:2 }} ₽</li>
+            <li><strong>Средний чек:</strong> {{ stats.avg_order|floatformat:2 }} ₽</li>
+            <li><strong>Минимум:</strong> {{ stats.min_order|floatformat:2 }} ₽</li>
+            <li><strong>Максимум:</strong> {{ stats.max_order|floatformat:2 }} ₽</li>
+        </ul>
+    </section>
+
+    <section style="margin-top: 24px;">
+        <h2>Список заказов</h2>
+        <table border="1" cellpadding="8" cellspacing="0" style="border-collapse: collapse; width: 100%; margin-top: 8px;">
+            <thead>
+                <tr>
+                    <th>№</th>
+                    <th>Имя покупателя</th>
+                    <th>Почта</th>
+                    <th>Статус</th>
+                    <th>Единиц товара</th>
+                    <th>Итоговая сумма</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for order in orders %}
+                    <tr>
+                        <td>{{ order.id }}</td>
+                        <td>{{ order.user_name }}</td>
+                        <td>{{ order.email|default:"—" }}</td>
+                        <td>{{ order.get_status_display }}</td>
+                        <td>{{ order.total_items }}</td>
+                        <td>{{ order.total_sum|floatformat:2 }} ₽</td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="6">Заказы не найдены</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+
+    <section style="margin-top: 28px;">
+        <h2>Топ-5 покупателей (по завершённым заказам)</h2>
+        <table border="1" cellpadding="8" cellspacing="0" style="border-collapse: collapse; width: 100%; margin-top: 8px;">
+            <thead>
+                <tr>
+                    <th>Почта покупателя</th>
+                    <th>Количество заказов</th>
+                    <th>Куплено единиц</th>
+                    <th>Сумма покупок</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for customer in top_customers %}
+                    <tr>
+                        <td>{{ customer.email }}</td>
+                        <td>{{ customer.orders_count }}</td>
+                        <td>{{ customer.items_count }}</td>
+                        <td>{{ customer.total_spent|floatformat:2 }} ₽</td>
+                    </tr>
+                {% empty %}
+                    <tr>
+                        <td colspan="4">Завершённых заказов с почтой пока нет</td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+</div>
+{% endblock %}
