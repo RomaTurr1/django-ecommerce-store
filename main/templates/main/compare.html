@@ -1,0 +1,72 @@
+{% extends "main/base.html" %}
+
+{% block title %}Сравнение товаров{% endblock %}
+
+{% block content %}
+<div class="compare-page">
+    <h1 class="compare-title">Сравнение товаров</h1>
+
+    {% if products %}
+        <div class="compare-table-wrapper">
+            <table class="compare-table">
+                <thead>
+                    <tr>
+                        <th>Характеристика</th>
+                        {% for product in products %}
+                            <th>{{ product.name }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        <th>Название</th>
+                        {% for product in products %}
+                            <td>{{ product.name }}</td>
+                        {% endfor %}
+                    </tr>
+                    <tr>
+                        <th>Категория</th>
+                        {% for product in products %}
+                            <td>{{ product.category.get_name_display }}</td>
+                        {% endfor %}
+                    </tr>
+                    <tr>
+                        <th>Цена</th>
+                        {% for product in products %}
+                            <td class="compare-price">{{ product.price }} руб.</td>
+                        {% endfor %}
+                    </tr>
+                    <tr>
+                        <th>Описание</th>
+                        {% for product in products %}
+                            <td>{{ product.description|default:"—" }}</td>
+                        {% endfor %}
+                    </tr>
+                    <tr>
+                        <th>Действие</th>
+                        {% for product in products %}
+                            <td>
+                                <form action="{% url 'remove_from_compare' product.id %}" method="post">
+                                    {% csrf_token %}
+                                    <button type="submit" class="compare-remove-btn">Убрать</button>
+                                </form>
+                            </td>
+                        {% endfor %}
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        {% if products|length == 1 %}
+            <div class="compare-single-notice">
+                <a href="{% url 'main' %}" class="compare-link-btn">Выбрать второй товар</a>
+            </div>
+        {% endif %}
+    {% else %}
+        <div class="compare-empty">
+            <p>Пока нечего сравнивать</p>
+            <a href="{% url 'main' %}" class="compare-link-btn">Вернуться в каталог</a>
+        </div>
+    {% endif %}
+</div>
+{% endblock %}

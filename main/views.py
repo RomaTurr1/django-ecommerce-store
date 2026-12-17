@@ -1,4 +1,5 @@
 from django.shortcuts import render, get_object_or_404, redirect
+from django.contrib import messages
 from .models import Category, Product, Review
 from .forms import ReviewForm
 from django.views.generic import TemplateView, ListView
@@ -48,6 +49,7 @@ class ProductListView(ListView):
         context["categories"] = Category.objects.all()
         context["category_select"] = self.category
         context["search_text"] = self.searchText
+        context["compare_ids"] = self.request.session.get("compare", [])
         return context
         
 
@@ -113,3 +115,40 @@ def detail_cart(request):
     }
 
     return render(request, 'main/cart_detail.html', context)
+
+
+@require_POST
+def add_to_compare(request, product_id):
+    product = get_object_or_404(Product, pk=product_id)
+    compare = list(request.session.get("compare", []))
+
+    if product.id in compare:
+        return redirect('main')
+
+    if len(compare) >= 2:
+        messages.warning(request, "Сначала уберите один товар из сравнения")
+        return redirect('main')
+
+    compare.append(product.id)
+    request.session["compare"] = compare
+    return redirect('main')
+
+
+@require_POST
+def remove_from_compare(request, product_id):
+    compare = list(request.session.get("compare", []))
+    if product_id in compare:
+        compare.remove(product_id)
+        request.session["compare"] = compare
+    return redirect('compare_detail')
+
+
+def compare_detail(request):
+    compare_ids = list(request.session.get("compare", []))
+    products_by_id = Product.objects.select_related("category").in_bulk(compare_ids)
+    products = [products_by_id[pid] for pid in compare_ids if pid in products_by_id]
+
+    if len(products) != len(compare_ids):
+        request.session["compare"] = [p.id for p in products]
+
+    return render(request, 'main/compare.html', {"products": products})

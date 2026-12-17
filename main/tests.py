@@ -104,3 +104,124 @@ class ReviewFeatureTests(TestCase):
         self.assertContains(response, 'Текст комментария без автора')
         self.assertTrue(response.context['form'].errors)
         self.assertIn('author', response.context['form'].errors)
+
+
+class CompareFeatureTests(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.cat_gadgets = Category.objects.create(name="gadzhety", slug="gadzhety")
+        self.cat_clothes = Category.objects.create(name="clothes", slug="clothes")
+        self.product_a = Product.objects.create(
+            category=self.cat_gadgets,
+            name="Товар А",
+            slug="tovar-a",
+            price=Decimal("1000.00"),
+            description="Описание А",
+            available=True,
+        )
+        self.product_b = Product.objects.create(
+            category=self.cat_gadgets,
+            name="Товар Б",
+            slug="tovar-b",
+            price=Decimal("2500.00"),
+            description="Описание Б",
+            available=True,
+        )
+        self.product_c = Product.objects.create(
+            category=self.cat_clothes,
+            name="Товар В",
+            slug="tovar-v",
+            price=Decimal("3900.00"),
+            description="Описание В",
+            available=True,
+        )
+
+    def test_catalog_has_compare_button_and_nav_link(self):
+        response = self.client.get(reverse('main'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Сравнить')
+        self.assertContains(response, reverse('compare_detail'))
+        self.assertContains(response, 'Сравнение')
+        self.assertContains(response, 'csrfmiddlewaretoken')
+
+    def test_empty_compare_page(self):
+        response = self.client.get(reverse('compare_detail'))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Пока нечего сравнивать')
+        self.assertContains(response, f'href="{reverse("main")}"')
+
+    def test_add_one_product_and_no_duplicates(self):
+        add_url = reverse('add_to_compare', kwargs={'product_id': self.product_a.id})
+        resp = self.client.post(add_url)
+        self.assertRedirects(resp, reverse('main'))
+        self.assertEqual(self.client.session['compare'], [self.product_a.id])
+
+        # Повторное добавление не создает копию
+        self.client.post(add_url)
+        self.assertEqual(self.client.session['compare'], [self.product_a.id])
+
+        # В каталоге отображается отметка «В сравнении»
+        catalog_resp = self.client.get(reverse('main'))
+        self.assertContains(catalog_resp, 'В сравнении')
+
+        # На странице сравнения один товар и ссылка «Выбрать второй товар»
+        compare_resp = self.client.get(reverse('compare_detail'))
+        self.assertContains(compare_resp, 'Товар А')
+        self.assertContains(compare_resp, 'Выбрать второй товар')
+        self.assertContains(compare_resp, 'Убрать')
+
+    def test_three_products_scenario(self):
+        # Добавляем А и Б
+        self.client.post(reverse('add_to_compare', kwargs={'product_id': self.product_a.id}))
+        self.client.post(reverse('add_to_compare', kwargs={'product_id': self.product_b.id}))
+        self.assertEqual(self.client.session['compare'], [self.product_a.id, self.product_b.id])
+
+        # Сверяем цены и характеристики на странице сравнения
+        compare_resp = self.client.get(reverse('compare_detail'))
+        self.assertContains(compare_resp, 'Товар А')
+        self.assertContains(compare_resp, '1000.00 руб.')
+        self.assertContains(compare_resp, 'Описание А')
+        self.assertContains(compare_resp, 'Товар Б')
+        self.assertContains(compare_resp, '2500.00 руб.')
+        self.assertContains(compare_resp, 'Описание Б')
+        self.assertContains(compare_resp, 'Гаджеты')
+
+        # Пробуем добавить В — остаются А и Б, выводится сообщение
+        resp_c = self.client.post(
+            reverse('add_to_compare', kwargs={'product_id': self.product_c.id}),
+            follow=True,
+        )
+        self.assertContains(resp_c, 'Сначала уберите один товар из сравнения')
+        self.assertEqual(self.client.session['compare'], [self.product_a.id, self.product_b.id])
+
+        compare_resp = self.client.get(reverse('compare_detail'))
+        self.assertContains(compare_resp, 'Товар А')
+        self.assertContains(compare_resp, 'Товар Б')
+        self.assertNotContains(compare_resp, 'Товар В')
+
+        # Убираем А, остаемся на странице сравнения
+        remove_a = self.client.post(
+            reverse('remove_from_compare', kwargs={'product_id': self.product_a.id})
+        )
+        self.assertRedirects(remove_a, reverse('compare_detail'))
+        self.assertEqual(self.client.session['compare'], [self.product_b.id])
+
+        # Добавляем В — теперь сравниваются Б и В
+        self.client.post(reverse('add_to_compare', kwargs={'product_id': self.product_c.id}))
+        self.assertEqual(self.client.session['compare'], [self.product_b.id, self.product_c.id])
+
+        compare_resp = self.client.get(reverse('compare_detail'))
+        self.assertContains(compare_resp, 'Товар Б')
+        self.assertContains(compare_resp, 'Товар В')
+        self.assertContains(compare_resp, 'Одежда')
+        self.assertNotContains(compare_resp, 'Товар А')
+
+        # Удаляем оба товара и проверяем пустой список и ссылку в каталог
+        self.client.post(reverse('remove_from_compare', kwargs={'product_id': self.product_b.id}))
+        final_resp = self.client.post(
+            reverse('remove_from_compare', kwargs={'product_id': self.product_c.id}),
+            follow=True,
+        )
+        self.assertEqual(self.client.session['compare'], [])
+        self.assertContains(final_resp, 'Пока нечего сравнивать')
+        self.assertContains(final_resp, f'href="{reverse("main")}"')

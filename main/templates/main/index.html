@@ -35,6 +35,15 @@
                             В корзину
                         </button>
                     </form>
+                    <div class="compare-actions">
+                        {% if product.id in compare_ids %}
+                            <span class="compare-badge">В сравнении</span>
+                        {% endif %}
+                        <form action="{% url 'add_to_compare' product.id %}" method="post">
+                            {% csrf_token %}
+                            <button type="submit" class="compare-btn">Сравнить</button>
+                        </form>
+                    </div>
                 </div>
             </div>
         {% empty %}
